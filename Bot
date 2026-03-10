@@ -1,0 +1,208 @@
+import discord
+from discord import app_commands
+import asyncio
+import random
+import string
+import os
+from datetime import datetime
+
+# ────────────────────────────────────────────────
+#  KONFIGURATION
+# ────────────────────────────────────────────────
+
+# === Entweder Bot-Token ODER Webhook ===
+USE_WEBHOOK = True                  # True = Webhook | False = Bot sendet selbst
+WEBHOOK_URL = os.getenv("https://discord.com/api/webhooks/1480972995148255430/gfYe_OOE4yUd7MU11QBPa-4tOkpjID1Np5vVpZQnV4I_VUNSUrkqfLcIen09TYt1_2aW", "")   # in .env oder Replit Secrets
+
+BOT_TOKEN = os.getenv("DISCORD_TOKEN", "")
+
+# Nur nötig wenn USE_WEBHOOK = False
+INTENTS = discord.Intents.default()
+INTENTS.message_content = False     # brauchen wir hier nicht wirklich
+
+# ────────────────────────────────────────────────
+#  DATEN
+# ────────────────────────────────────────────────
+
+first_parts = [
+    "xX", "Xx", "i", "I", "Pro", "Noob", "Dark", "Light", "Epic", "Cool", "Mega", "Ultra",
+    "Shadow", "Ninja", "Ghost", "Fire", "Ice", "Storm", "King", "Queen", "Lord", "Baby",
+    "Savage", "Toxic", "Crazy", "Mad", "Wild", "Lucky", "Golden", "Diamond", "Pixel",
+    "Neon", "Vibe", "Chill", "Rage", "Skibidi", "Ohio", "Rizz", "Gyatt", "Fanum"
+]
+
+middle_parts = [
+    "Gamer", "Killer", "Slayer", "Master", "Lord", "Boy", "Girl", "Man", "123", "69",
+    "420", "YT", "TTV", "Lol", "BR", "XD", "OP", "Pro", "Noob", "God", "King", "Queen",
+    "Rizzler", "Skibidi", "Ohioan", "Fanum", "Tax", "Gyatt", "Sigma", "Alpha", "Beta"
+]
+
+end_parts = ["", "x", "69", "420", "YT", "TTV", "pro", "god", "1337", "666", "777", "!"]
+
+brainrots = [
+    "Dragon Cannelloni", "Skibidi Rizzler", "Ohio Final Boss", "Fanum Tax Paid",
+    "Gyatt Level 999", "Sigma Male Grindset", "Brainrot Overdose", "Mogging Spree",
+    "Rizz God Activated", "Skibidi Toilet Core", "Ohio Megamind", "Fanum Pizza",
+    "Gyatt Destroyer", "Rizzler Supreme", "Brainrot Catalyst", "Skibidi Overlord"
+]
+
+# ────────────────────────────────────────────────
+#  HILFSFUNKTIONEN
+# ────────────────────────────────────────────────
+
+def random_username():
+    style = random.randint(1, 5)
+    
+    if style == 1:
+        return random.choice(first_parts) + random.choice(middle_parts) + random.choice(end_parts)
+    elif style == 2:
+        return random.choice(first_parts) + str(random.randint(10,9999))
+    elif style == 3:
+        return random.choice(middle_parts) + random.choice(first_parts) + str(random.randint(1,99))
+    elif style == 4:
+        return "xX_" + random.choice(first_parts) + random.choice(middle_parts) + "_xX"
+    else:
+        return random.choice(first_parts).lower() + "_" + random.choice(middle_parts).lower() + str(random.randint(0,99))
+
+
+def random_password(length=12):
+    chars = string.ascii_letters + string.digits + "!@#$%^&*"
+    return ''.join(random.choice(chars) for _ in range(length))
+
+
+def generate_fake_log():
+    user = random_username()
+    pw = random_password(random.randint(8,16))
+    brainrot = random.choice(brainrots)
+    
+    msg = f"""**player succesfully logged and stolen**
+User     : {user}
+password : {pw}
+2fa      : false
+Stolen brainrot : {brainrot}
+By 26
+
+Everything is fake"""
+    
+    return f"```ansi\n{msg}\n```"
+
+
+# ────────────────────────────────────────────────
+#  BOT / WEBHOOK LOGIK
+# ────────────────────────────────────────────────
+
+running = False
+current_task = None
+interval = 2.0      # Sekunden
+
+if USE_WEBHOOK and WEBHOOK_URL:
+    from discord import SyncWebhook
+    webhook = SyncWebhook.from_url(WEBHOOK_URL)
+    send_method = lambda content: webhook.send(content, username="Log Spammer", avatar_url=None)
+else:
+    intents = discord.Intents.default()
+    client = discord.Client(intents=intents)
+    tree = app_commands.CommandTree(client)
+    send_method = None  # wird später gesetzt
+
+
+async def log_sender(channel_or_webhook):
+    global running
+    while running:
+        try:
+            log = generate_fake_log()
+            if USE_WEBHOOK:
+                send_method(log)
+            else:
+                await channel_or_webhook.send(log)
+        except Exception as e:
+            print(f"Fehler beim Senden: {e}")
+            running = False
+            break
+        
+        await asyncio.sleep(interval)
+
+
+# ────────────────────────────────────────────────
+#  SLASH COMMANDS (nur wenn Bot-Modus)
+# ────────────────────────────────────────────────
+
+if not USE_WEBHOOK:
+
+    @client.event
+    async def on_ready():
+        global send_method
+        print(f"Bot online: {client.user}")
+        try:
+            synced = await tree.sync()
+            print(f"{len(synced)} Commands synchronisiert")
+        except Exception as e:
+            print(e)
+
+
+    @tree.command(name="logstart", description="Startet das Fake-Log Spammen in diesen Channel")
+    @app_commands.default_permissions(administrator=True)
+    async def logstart(interaction: discord.Interaction):
+        global running, current_task, send_method
+        
+        if running:
+            await interaction.response.send_message("Läuft bereits!", ephemeral=True)
+            return
+        
+        running = True
+        send_method = interaction.channel.send
+        current_task = asyncio.create_task(log_sender(interaction.channel))
+        
+        await interaction.response.send_message("**Fake-Logs gestartet** (alle {}s)".format(interval), ephemeral=True)
+
+
+    @tree.command(name="logstop", description="Stoppt das Fake-Log Spammen")
+    @app_commands.default_permissions(administrator=True)
+    async def logstop(interaction: discord.Interaction):
+        global running, current_task
+        
+        if not running:
+            await interaction.response.send_message("Läuft gerade nicht.", ephemeral=True)
+            return
+        
+        running = False
+        if current_task:
+            current_task.cancel()
+        
+        await interaction.response.send_message("**Fake-Logs gestoppt**", ephemeral=True)
+
+
+    @tree.command(name="logspeed", description="Ändert die Geschwindigkeit (Sekunden)")
+    @app_commands.describe(sekunden="Neuer Intervall in Sekunden (min 0.5)")
+    @app_commands.default_permissions(administrator=True)
+    async def logspeed(interaction: discord.Interaction, sekunden: float):
+        global interval
+        if sekunden < 0.5:
+            await interaction.response.send_message("Minimum 0.5 Sekunden!", ephemeral=True)
+            return
+        interval = sekunden
+        await interaction.response.send_message(f"Neue Geschwindigkeit: **{sekunden} Sekunden**", ephemeral=True)
+
+
+# ────────────────────────────────────────────────
+#  START
+# ────────────────────────────────────────────────
+
+if USE_WEBHOOK and WEBHOOK_URL:
+    print("Webhook-Modus aktiviert")
+    print("Befehle werden nicht verwendet → starte & stoppe über Code oder manuell")
+    
+    # Für Replit / Dauerlauf – hier einfach Endlosschleife
+    async def main_webhook():
+        global running
+        running = True
+        await log_sender(None)  # send_method ist schon gesetzt
+    
+    asyncio.run(main_webhook())
+
+else:
+    # Normaler Bot-Modus
+    if BOT_TOKEN:
+        client.run(BOT_TOKEN)
+    else:
+        print("Kein BOT_TOKEN und kein WEBHOOK_URL gefunden!")
